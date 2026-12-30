@@ -33,7 +33,7 @@ pip = "*"
 damply = ">=0.10.0, <0.11"
 
 [tasks]
-example_script = {cmd="python $SCRIPTS/example_script.py", description="Run an example script"}
+predict_er = {cmd="python $SCRIPTS/predict_er_status.py", description="Predict ER status with pre-trained Griffin model"}
 
 ############################################## QUALITY ###############################################
 # Quality includes linting, type checking, and formatting

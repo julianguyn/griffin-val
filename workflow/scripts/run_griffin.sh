@@ -1,0 +1,1 @@
+pixi run predict_er
