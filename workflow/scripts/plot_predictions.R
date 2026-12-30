@@ -2,6 +2,7 @@
 
 # load libraries
 suppressPackageStartupMessages({
+    library(readxl)
     library(ggplot2)
     library(patchwork)
 })
@@ -11,6 +12,9 @@ source("workflow/scripts/utils/palettes.R")
 ###########################################################
 # Load in metadata
 ###########################################################
+
+# quick check reflect meta
+tt <- read_excel("metadata/reflect_metadata.xlsx", sheet = 1) |> as.data.frame()
 
 # load in REFLECT
 r_meta <- read.csv("metadata/reflect_tumour_fractions.csv")
@@ -118,3 +122,71 @@ p <- p1 / p2 / p3 / p4 +
 
 filename <- "data/results/predictions.png"
 ggsave(filename, p, width = 13, height = 5)
+
+###########################################################
+# Make ROC
+###########################################################
+
+# helper function to get ROC curve and AUC for one group
+get_roc <- function(df, group) {
+    pred <- ROCR::prediction(
+        df$probability_ER_positive,
+        df$er_status,
+        label.ordering = c("ER-", "ER+")
+    )
+    perf <- ROCR::performance(pred, "tpr", "fpr")
+    auc <- ROCR::performance(pred, "auc")@y.values[[1]]
+
+    is_pos <- df$er_status == "ER+"
+    label <- sprintf(
+        "%s: AUC = %.2f (%d ER+, %d ER-)", group, auc, sum(is_pos), sum(!is_pos)
+    )
+    data.frame(label, fpr = perf@x.values[[1]], tpr = perf@y.values[[1]])
+}
+
+# make curves
+res$er_status <- ifelse(res$subtype == "ER+", "ER+", "ER-")
+
+groups <- list(
+    "All samples" = res,
+    "TF >= 0.05" = res[which(res$tf >= 0.05),],
+    "TF >= 0.1" = res[which(res$tf >= 0.1),]
+)
+
+
+curves <- do.call(rbind, Map(get_roc, groups, names(groups)))
+curves$label <- factor(curves$label, levels = unique(curves$label))
+
+p <- ggplot(curves, aes(x = fpr, y = tpr, color = label)) +
+    geom_abline(slope = 1, intercept = 0, linetype = "dotted") +
+    geom_step(linewidth = 1.25) +
+    scale_color_manual(NULL, values = c("gray", "#749C75", "#6A5D7B")) +
+    coord_equal(xlim = c(0, 1), ylim = c(0, 1)) +
+    theme_classic() +
+    theme(
+        panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+        axis.line = element_blank(),
+        axis.title.x = element_text(size = 8),
+        axis.title.y = element_text(size = 8),
+        legend.key.size = unit(5, "mm"),
+        plot.title = element_text(hjust = 0.5, size = 10)
+    ) +
+    labs(
+        x = "False Positive Rate",
+        y = "True Positive Rate"
+    ) +
+    ggtitle("ER+ vs ER-")
+
+ggsave("data/results/roc.png", p, width = 6.5, height = 3)
+
+###########################################################
+# Calculate accuracy
+###########################################################
+
+accuracy <- data.frame(
+    group = names(groups),
+    n = sapply(groups, nrow),
+    n_correct = sapply(groups, function(df) sum(df$predicted_ER_status == df$er_status)),
+    row.names = NULL
+)
+accuracy$accuracy <- accuracy$n_correct / accuracy$n
